@@ -1,3 +1,5 @@
+// prisma/schema.prisma
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -6,6 +8,9 @@ datasource db {
   provider = "postgresql"
 }
 
+// ============================================================
+// USER
+// ============================================================
 model User {
   id            String    @id @default(cuid())
   name          String?
@@ -18,11 +23,16 @@ model User {
 
   accounts Account[]
   sessions Session[]
+  habits   Habit[]
+  auraLogs AuraLog[]
 
   @@index([email])
   @@index([auraPoints])
 }
 
+// ============================================================
+// NEXTAUTH REQUIRED MODELS
+// ============================================================
 model Account {
   id                String  @id @default(cuid())
   userId            String
@@ -60,4 +70,74 @@ model VerificationToken {
   expires    DateTime
 
   @@unique([identifier, token])
+}
+
+// ============================================================
+// HABIT
+// ============================================================
+model Habit {
+  id          String         @id @default(cuid())
+  userId      String
+  name        String
+  description String?        @db.Text
+  frequency   HabitFrequency @default(DAILY)
+  days        Int[] // [0-6] Sun=0 Mon=1 ... Sat=6 — only for SELECTED_DAYS
+  color       String         @default("#6366f1") // for UI
+  icon        String         @default("⭐")
+  auraValue   Int            @default(10) // points earned per completion
+  active      Boolean        @default(true)
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+
+  user        User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  completions HabitCompletion[]
+
+  @@index([userId, active])
+  @@index([userId])
+}
+
+enum HabitFrequency {
+  DAILY
+  SELECTED_DAYS
+}
+
+// ============================================================
+// HABIT COMPLETION
+// ============================================================
+model HabitCompletion {
+  id          String   @id @default(cuid())
+  habitId     String
+  completedAt DateTime @default(now())
+  date        String // "YYYY-MM-DD" — used for dedup and streak queries
+
+  habit Habit @relation(fields: [habitId], references: [id], onDelete: Cascade)
+
+  @@unique([habitId, date]) // one completion per habit per day
+  @@index([habitId])
+  @@index([date])
+}
+
+// ============================================================
+// AURA LOG — immutable event ledger
+// ============================================================
+model AuraLog {
+  id        String     @id @default(cuid())
+  userId    String
+  habitId   String? // null for system events (manual adjustments etc)
+  points    Int // positive = gain, negative = loss
+  reason    AuraReason
+  date      String // "YYYY-MM-DD"
+  createdAt DateTime   @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, date])
+}
+
+enum AuraReason {
+  HABIT_COMPLETED // +points for completing a habit
+  HABIT_MISSED // -points for missing a habit (calculated daily)
+  STREAK_BONUS // +bonus for hitting a streak milestone
+  MANUAL_ADJUSTMENT // admin/system adjustment
 }
